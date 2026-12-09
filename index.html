@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cửu Thiên Kiếm Trận — 3D Tiên Hiệp Đối Kháng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 3D WebGL Viewport (luôn hiển thị sống động từ Menu đến Chiến Đấu) -->
+  <div id="viewport-root">
+    <canvas id="game-canvas"></canvas>
+    <div id="sky-vignette"></div>
+    <div id="floating-text-layer" aria-hidden="true"></div>
+    <div id="ultimate-banner" class="hidden" aria-hidden="true">
+      <div class="ult-banner-inner">
+        <span class="ult-caster-tag" id="ult-caster-tag"></span>
+        <h2 class="ult-title" id="ult-title"></h2>
+      </div>
+    </div>
+  </div>
+
+  <!-- Thanh tiện ích góc trên phải (luôn sẵn sàng) -->
+  <div id="global-controls">
+    <button id="btn-audio-toggle" class="icon-pill" title="Bật/Tắt âm thanh (M)" aria-label="Bật hoặc tắt âm thanh">
+      <svg class="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+      <svg class="icon-sound-off hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+        <line x1="23" y1="9" x2="17" y2="15"></line>
+        <line x1="17" y1="9" x2="23" y2="15"></line>
+      </svg>
+      <span id="audio-label">Âm thanh</span>
+    </button>
+    <button id="btn-help-toggle" class="icon-pill hidden" title="Hướng dẫn phím (H)">Phím tắt</button>
+    <button id="btn-pause-toggle" class="icon-pill hidden" title="Tạm dừng (Esc)">Tạm dừng</button>
+  </div>
+
+  <!-- ==================== MÀN HÌNH 1: MAIN MENU ==================== -->
+  <section id="screen-menu" class="ui-screen active">
+    <div class="menu-rail">
+      <header class="game-brand">
+        <div class="brand-seal" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="44" height="44">
+            <polygon points="32,4 52,12 60,32 52,52 32,60 12,52 4,32 12,12" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <circle cx="32" cy="32" r="18" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="4 3" />
+            <path d="M32 14 L36 32 L32 50 L28 32 Z" fill="currentColor" opacity="0.9" />
+            <circle cx="32" cy="32" r="3" fill="#070b14" />
+          </svg>
+        </div>
+        <h1 class="brand-title">Cửu Thiên Kiếm Trận</h1>
+        <p class="brand-subtitle">Lôi đài 1v1 Tiên Hiệp &amp; Ma Pháp — 4 vai trò chuyển đổi tức thời, thanh sinh mệnh chung và chiêu nộ cải thiên hoán nhật.</p>
+      </header>
+
+      <div class="menu-actions">
+        <!-- Chế độ PvE -->
+        <div class="mode-block primary-mode">
+          <button id="btn-pve-expand" class="menu-btn primary" type="button">
+            <span class="btn-main-text">Đấu với Máy (PvE)</span>
+            <span class="btn-sub-text">Chọn độ khó AI &amp; thiết lập đội hình 4 tu sĩ</span>
+          </button>
+
+          <div id="difficulty-drawer" class="difficulty-drawer open">
+            <div class="difficulty-label">Chọn cảnh giới đối thủ AI:</div>
+            <div class="difficulty-grid">
+              <button class="diff-btn" data-difficulty="easy" type="button">
+                <span class="diff-name">Dễ</span>
+                <span class="diff-desc">Luyện tập cơ bản</span>
+              </button>
+              <button class="diff-btn selected" data-difficulty="medium" type="button">
+                <span class="diff-name">Trung Bình</span>
+                <span class="diff-desc">Biết mở khiên &amp; hồi máu</span>
+              </button>
+              <button class="diff-btn" data-difficulty="hard" type="button">
+                <span class="diff-name">Khó</span>
+                <span class="diff-desc">Chuỗi combo &amp; ngắt chiêu</span>
+              </button>
+            </div>
+            <button id="btn-goto-loadout" class="confirm-btn" type="button">
+              Tiếp tục chọn đội hình
+            </button>
+          </div>
+        </div>
+
+        <!-- Chế độ PvP Online -->
+        <div class="mode-block pvp-mode">
+          <button id="btn-pvp-info" class="menu-btn secondary" type="button">
+            <div class="pvp-header-row">
+              <span class="btn-main-text">Đấu với Người Chơi (PvP Online)</span>
+              <span class="coming-soon-badge live-badge">ID Phòng P2P</span>
+            </div>
+            <span class="btn-sub-text">Tạo phòng lấy mã ID hoặc nhập ID phòng để thách đấu 1v1 trực tuyến qua WebRTC</span>
+          </button>
+        </div>
+      </div>
+
+      <footer class="menu-footer">
+        <div class="controls-strip">
+          <span><kbd>WASD</kbd> Di chuyển</span>
+          <span><kbd>Space</kbd> Lướt né</span>
+          <span><kbd>Chuột trái</kbd> Đánh thường</span>
+          <span><kbd>E</kbd> Nguyên tố</span>
+          <span><kbd>Q</kbd> Chiêu Nộ</span>
+          <span><kbd>1</kbd>–<kbd>4</kbd> Đổi người</span>
+        </div>
+      </footer>
+    </div>
+  </section>
+
+  <!-- ==================== MÀN HÌNH 2: PRE-MATCH LOADOUT ==================== -->
+  <section id="screen-loadout" class="ui-screen">
+    <div class="loadout-layout">
+      <!-- Cột trái: Thiết lập 4 Slot đội hình -->
+      <div class="loadout-panel">
+        <div class="loadout-topbar">
+          <button id="btn-back-menu" class="ghost-btn" type="button">← Quay lại</button>
+          <div class="loadout-heading">
+            <h2>Chuẩn bị Đội Hình Lôi Đài</h2>
+            <p id="loadout-diff-summary">Chế độ PvE — Độ khó: Trung Bình</p>
+          </div>
+        </div>
+
+        <!-- 4 Ô chọn vai trò -->
+        <div class="slot-tabs" role="tablist">
+          <button class="slot-tab active" data-slot="0" type="button">
+            <span class="slot-key">1</span>
+            <span class="slot-role">DPS Chủ Lực</span>
+            <span class="slot-current" id="tab-val-0">Hệ Hỏa</span>
+          </button>
+          <button class="slot-tab" data-slot="1" type="button">
+            <span class="slot-key">2</span>
+            <span class="slot-role">Tanker</span>
+            <span class="slot-current" id="tab-val-1">Hệ Nham</span>
+          </button>
+          <button class="slot-tab" data-slot="2" type="button">
+            <span class="slot-key">3</span>
+            <span class="slot-role">Buff Hỗ Trợ</span>
+            <span class="slot-current" id="tab-val-2">Buff ATK</span>
+          </button>
+          <button class="slot-tab" data-slot="3" type="button">
+            <span class="slot-key">4</span>
+            <span class="slot-role">Heal Thánh Dược</span>
+            <span class="slot-current" id="tab-val-3">Hệ Quang</span>
+          </button>
+        </div>
+
+        <!-- Khu vực tùy chọn thuộc tính theo slot đang chọn -->
+        <div class="slot-config-area">
+          <!-- Slot 1: Chọn 1 trong 5 hệ DPS -->
+          <div id="config-slot-0" class="slot-config active">
+            <div class="config-title">Chọn Nguyên Tố &amp; Vũ Khí cho DPS</div>
+            <div class="option-grid five-cols" id="dps-element-grid">
+              <!-- Render động từ config.js -->
+            </div>
+          </div>
+
+          <!-- Slot 2: Tanker cố định Hệ Nham -->
+          <div id="config-slot-1" class="slot-config">
+            <div class="config-title">Vai trò Phòng Thủ &amp; Khống Chế (Mặc định)</div>
+            <div class="locked-banner geo-theme">
+              <div class="locked-badge">Hệ Nham</div>
+              <div>
+                <strong>Búa Chiến Khổng Lồ</strong>
+                <p>Tạo Khiên Nham hấp thụ 50% HP hiện tại (duy trì khi đổi tướng) và triệu hồi Thiên Thạch hóa đá kẻ địch 2 giây.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slot 3: Chọn 1 trong 2 nhánh Buff -->
+          <div id="config-slot-2" class="slot-config">
+            <div class="config-title">Chọn Nhánh Ma Pháp Hỗ Trợ (Duy trì khi chuyển sang DPS)</div>
+            <div class="option-grid two-cols" id="buff-branch-grid">
+              <!-- Render động từ config.js -->
+            </div>
+          </div>
+
+          <!-- Slot 4: Heal cố định Hệ Quang/Thánh Dược -->
+          <div id="config-slot-3" class="slot-config">
+            <div class="config-title">Vai trò Hồi Phục Sinh Mệnh (Mặc định)</div>
+            <div class="locked-banner light-theme">
+              <div class="locked-badge">Quang / Thánh Dược</div>
+              <div>
+                <strong>Sách Ma Pháp Thánh Quang</strong>
+                <p>Hồi tức thì 30% HP tối đa bằng chiêu E và triệu hồi Cột Ánh Sáng phủ toàn lôi đài hồi 10% HP mỗi 0.5 giây bằng chiêu Q.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Chi tiết bộ kỹ năng nhân vật đang xem -->
+          <div class="skill-detail-box" id="loadout-skill-detail">
+            <!-- Render động -->
+          </div>
+        </div>
+
+        <!-- Chân bảng: Tóm tắt thanh máu chung & nút Vào Trận -->
+        <div class="loadout-footer">
+          <div class="shared-hp-note">
+            <strong>Thanh máu chung: 10.000 HP</strong>
+            <span id="loadout-footer-sub">Nội tại hồi 10% HP đã mất mỗi 5 giây · Đổi nhân vật hồi 1 giây</span>
+            <span id="pvp-ready-status" class="pvp-ready-status hidden"></span>
+          </div>
+          <button id="btn-start-match" class="start-match-btn" type="button">
+            Vào Trận
+          </button>
+        </div>
+      </div>
+
+      <!-- Cột phải: Khung trong suốt để ngắm mô hình 3D xoay trực tiếp -->
+      <div class="loadout-preview-overlay">
+        <div class="preview-caption">
+          <span class="preview-role-tag" id="preview-role-tag">DPS · Hệ Hỏa</span>
+          <h3 id="preview-char-name">Viêm Hoàng Kiếm Tôn</h3>
+          <p id="preview-weapon-name">Vũ khí: Phần Thiên Hỏa Kiếm</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MÀN HÌNH 3: COMBAT HUD ==================== -->
+  <section id="screen-hud" class="ui-screen hud-layer">
+    <!-- Top Center: Thanh máu & khiên của Bot -->
+    <div class="bot-hud">
+      <div class="bot-meta-row">
+        <div class="fighter-identity">
+          <span class="element-dot" id="bot-elem-dot"></span>
+          <span class="fighter-name" id="bot-active-name">Đối thủ AI</span>
+          <span class="role-chip" id="bot-active-role">DPS</span>
+        </div>
+        <div class="match-timer" id="match-timer">00:00</div>
+        <div class="bot-difficulty-tag" id="bot-diff-tag">AI Trung Bình</div>
+      </div>
+
+      <div class="hp-bar-frame bot-hp-frame">
+        <div class="hp-trail" id="bot-hp-trail"></div>
+        <div class="hp-fill enemy" id="bot-hp-fill"></div>
+        <div class="shield-overlay" id="bot-shield-fill"></div>
+        <div class="hp-text-row">
+          <span id="bot-hp-text">10.000 / 10.000</span>
+          <span class="shield-text hidden" id="bot-shield-text">+0 Khiên</span>
+        </div>
+      </div>
+
+      <div class="status-tray bot-status-tray" id="bot-status-tray"></div>
+    </div>
+
+    <!-- Bottom Left: 4 Ô chuyển đổi nhân vật (1-4) -->
+    <div class="party-dock" id="party-dock">
+      <!-- Render 4 slot bằng JS kèm vòng tròn SVG 1s Switch Cooldown -->
+    </div>
+
+    <!-- Bottom Center: Thanh trạng thái + Thanh HP chung của Người chơi -->
+    <div class="player-hud-center">
+      <div class="status-tray player-status-tray" id="player-status-tray"></div>
+
+      <div class="player-hp-header">
+        <div class="fighter-identity">
+          <span class="element-dot" id="player-elem-dot"></span>
+          <span class="fighter-name" id="player-active-name">Viêm Hoàng Kiếm Tôn</span>
+          <span class="role-chip" id="player-active-role">DPS</span>
+        </div>
+        <div class="regen-indicator" id="regen-indicator" title="Nội tại hồi máu theo chu kỳ">
+          <span class="regen-dot"></span>
+          <span id="regen-timer-text">Hồi nội tại: 5.0s</span>
+        </div>
+      </div>
+
+      <div class="hp-bar-frame player-hp-frame">
+        <div class="hp-trail" id="player-hp-trail"></div>
+        <div class="hp-fill ally" id="player-hp-fill"></div>
+        <div class="shield-overlay" id="player-shield-fill"></div>
+        <div class="hp-text-row">
+          <span id="player-hp-text">10.000 / 10.000</span>
+          <span class="shield-text hidden" id="player-shield-text">+0 Khiên</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Right: Cụm kỹ năng (LMB, Space, E, Q) -->
+    <div class="skills-dock">
+      <button class="skill-orb small" id="hud-skill-dash" type="button" title="Lướt né (Space / Shift)">
+        <div class="skill-cd-mask" id="cd-mask-dash"></div>
+        <span class="skill-symbol">⚡</span>
+        <span class="skill-cd-num" id="cd-num-dash"></span>
+        <span class="skill-key-badge">Space</span>
+      </button>
+
+      <button class="skill-orb small" id="hud-skill-basic" type="button" title="Đánh thường (Chuột trái)">
+        <span class="skill-symbol" id="sym-basic">⚔</span>
+        <span class="combo-dots" id="combo-dots"><i></i><i></i><i></i></span>
+        <span class="skill-key-badge">LMB</span>
+      </button>
+
+      <button class="skill-orb medium ready" id="hud-skill-e" type="button" title="Chiêu Nguyên Tố (E)">
+        <div class="skill-cd-mask" id="cd-mask-e"></div>
+        <span class="skill-symbol" id="sym-e">E</span>
+        <span class="skill-cd-num" id="cd-num-e"></span>
+        <span class="skill-key-badge">E</span>
+        <span class="skill-short-name" id="name-e">Chiêu E</span>
+      </button>
+
+      <button class="skill-orb large ready" id="hud-skill-q" type="button" title="Chiêu Nộ (Q)">
+        <div class="skill-cd-mask" id="cd-mask-q"></div>
+        <span class="skill-symbol" id="sym-q">Q</span>
+        <span class="skill-cd-num" id="cd-num-q"></span>
+        <span class="skill-key-badge">Q</span>
+        <span class="skill-short-name" id="name-q">Chiêu Nộ</span>
+      </button>
+    </div>
+
+    <!-- Bảng phím tắt nhỏ (ẩn/hiện bằng phím H) -->
+    <div id="help-popover" class="help-popover hidden">
+      <h4>Điều khiển chiến đấu</h4>
+      <ul>
+        <li><kbd>W A S D</kbd> Di chuyển quanh lôi đài</li>
+        <li><kbd>Space</kbd> / <kbd>Shift</kbd> Lướt né nhanh</li>
+        <li><kbd>Chuột trái</kbd> Chuỗi đánh thường (3–4 đòn)</li>
+        <li><kbd>E</kbd> Chiêu Nguyên Tố (tự khóa mục tiêu)</li>
+        <li><kbd>Q</kbd> Chiêu Nộ (đổi bầu trời &amp; đại chiêu)</li>
+        <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> Chuyển DPS / Tank / Buff / Heal</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ==================== MODAL: PHÒNG ĐẤU PVP ONLINE (ID PHÒNG) ==================== -->
+  <div id="modal-pvp" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card pvp-lobby-card">
+      <div class="pvp-modal-head">
+        <h3>Phòng Đấu PvP Online</h3>
+        <button id="btn-close-pvp" class="ghost-btn" type="button">Đóng</button>
+      </div>
+      <p>Kết nối trực tiếp 1v1 giữa hai trình duyệt qua <strong>ID Phòng (WebRTC P2P)</strong> — hoạt động ngay khi deploy trên GitHub Pages.</p>
+
+      <div class="pvp-lobby-grid">
+        <!-- Tạo phòng mới -->
+        <div class="pvp-box">
+          <h4>1. Tạo Phòng Mới</h4>
+          <p class="pvp-box-desc">Mở phòng lấy mã 6 ký tự và gửi cho bạn bè cùng vào lôi đài.</p>
+          <button id="btn-pvp-create" class="confirm-btn full-width" type="button">Tạo Phòng &amp; Lấy ID</button>
+          <div id="pvp-host-room-area" class="pvp-room-box hidden">
+            <span class="pvp-room-label">Mã ID Phòng của bạn:</span>
+            <div class="pvp-room-code" id="pvp-room-id">------</div>
+            <div class="pvp-copy-row">
+              <button id="btn-pvp-copy-id" class="ghost-btn" type="button">Sao chép ID</button>
+              <button id="btn-pvp-copy-link" class="ghost-btn" type="button">Sao chép Link mời</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vào phòng bằng ID -->
+        <div class="pvp-box">
+          <h4>2. Vào Phòng bằng ID</h4>
+          <p class="pvp-box-desc">Nhập mã ID phòng (hoặc dán link mời) từ chủ phòng để tham chiến.</p>
+          <input id="pvp-join-input" class="pvp-input" type="text" maxlength="120" placeholder="VD: K7M9P2" autocomplete="off" />
+          <button id="btn-pvp-join" class="menu-btn secondary compact-btn full-width" type="button">Vào Phòng</button>
+        </div>
+      </div>
+
+      <div id="pvp-status-msg" class="pvp-status-bar">Chọn Tạo Phòng hoặc nhập ID Phòng để bắt đầu.</div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: TẠM DỪNG ==================== -->
+  <div id="modal-pause" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card compact">
+      <h3>Trận đấu đang tạm dừng</h3>
+      <div class="modal-stack-actions">
+        <button id="btn-resume" class="confirm-btn" type="button">Tiếp tục chiến đấu</button>
+        <button id="btn-restart-match" class="menu-btn secondary compact-btn" type="button">Đấu lại ngay</button>
+        <button id="btn-pause-loadout" class="menu-btn secondary compact-btn" type="button">Đổi đội hình</button>
+        <button id="btn-pause-menu" class="ghost-btn full-width" type="button">Về Màn hình chính</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: KẾT QUẢ TRẬN ĐẤU ==================== -->
+  <div id="modal-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card result-card">
+      <div class="result-emblem" id="result-emblem">✦</div>
+      <h2 id="result-title">Chiến Thắng</h2>
+      <p id="result-subtitle">Ngươi đã áp đảo đối thủ trên Cửu Thiên Lôi Đài.</p>
+      <div class="result-stats-grid">
+        <div class="stat-cell">
+          <span class="stat-label">Thời gian</span>
+          <strong id="stat-duration">00:00</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Sát thương gây ra</span>
+          <strong id="stat-dmg-dealt">0</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Tổng HP hồi phục</span>
+          <strong id="stat-healed">0</strong>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Lần đổi nhân vật</span>
+          <strong id="stat-switches">0</strong>
+        </div>
+      </div>
+      <div class="modal-actions dual">
+        <button id="btn-rematch" class="confirm-btn" type="button">Đấu lại</button>
+        <button id="btn-result-loadout" class="menu-btn secondary compact-btn" type="button">Đổi đội hình</button>
+        <button id="btn-result-menu" class="ghost-btn" type="button">Menu chính</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js r149 UMD & PeerJS 1.5.4 (WebRTC P2P cho PvP Online qua ID phòng) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+  <!-- Game Modules (ES6+ tách biệt rõ ràng theo kiến trúc decoupled) -->
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/models.js"></script>
+  <script src="js/vfx.js"></script>
+  <script src="js/skills.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/network.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
