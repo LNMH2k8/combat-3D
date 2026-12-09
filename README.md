@@ -22,16 +22,3 @@ Tựa game hành động đối kháng 3D góc nhìn thứ ba chạy trực ti�
 | `1` `2` `3` `4` | Chuyển đổi DPS / Tank / Buff / Heal (CD 1s) |
 | `M` / `H` / `Esc` | Tắt-bật âm thanh / Xem phím tắt / Tạm dừng |
 
-## Hướng dẫn Deploy lên GitHub Pages (2 phút)
-1. Tạo một repository trống mới trên GitHub (ví dụ: `3d-combat-online`).
-2. Mở terminal tại thư mục dự án và đẩy mã nguồn lên:
-   ```bash
-   git remote add origin https://github.com/<TEN_TAI_KHOAN>/3d-combat-online.git
-   git branch -M main
-   git push -u origin main
-   ```
-3. Trên GitHub, vào **Settings → Pages**:
-   - **Source:** chọn `Deploy from a branch`
-   - **Branch:** chọn `main` / thư mục `/ (root)` → bấm **Save**.
-4. Sau khoảng 1–2 phút, trang web sẽ hoạt động tại `https://<TEN_TAI_KHOAN>.github.io/3d-combat-online/`.
-5. Mở link đó, bấm **Đấu với Người Chơi (PvP Online) → Tạo Phòng & Lấy ID**, gửi mã ID hoặc Link mời cho bạn bè để vào chiến đấu 1v1!
