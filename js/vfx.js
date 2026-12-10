@@ -442,6 +442,233 @@
     return new THREE.Line(geo, mat);
   }
 
+  /**
+   * Tạo tia sét 3D khối ống sắc nét (lõi trắng sáng + hào quang điện xanh tím + nhánh phụ rẽ tia)
+   */
+  function createThickLightningBolt(startPos, endPos, glowColor, radius, jitter, steps, withBranch) {
+    const group = new THREE.Group();
+    const pts = [];
+    const n = steps || 9;
+    const j = jitter || 1.1;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const p = new THREE.Vector3().lerpVectors(startPos, endPos, t);
+      if (i > 0 && i < n) {
+        const env = Math.sin(t * Math.PI);
+        p.x += (Math.random() - 0.5) * j * (0.45 + env);
+        p.y += (Math.random() - 0.5) * j * 0.45;
+        p.z += (Math.random() - 0.5) * j * (0.45 + env);
+      }
+      pts.push(p);
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const coreRad = radius || 0.085;
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: glowColor || 0x8ef2ff,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, n * 2, coreRad, 5, false), coreMat));
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, n * 2, coreRad * 2.45, 6, false), glowMat));
+
+    if (withBranch && pts.length > 4) {
+      const bIdx = 2 + Math.floor(Math.random() * (pts.length - 4));
+      const bStart = pts[bIdx].clone();
+      const bEnd = bStart.clone().add(new THREE.Vector3(
+        (Math.random() - 0.5) * 4.5,
+        -1.5 - Math.random() * 2.5,
+        (Math.random() - 0.5) * 4.5
+      ));
+      const bMid = bStart.clone().lerp(bEnd, 0.5).add(new THREE.Vector3(
+        (Math.random() - 0.5) * 1.2,
+        (Math.random() - 0.5) * 0.6,
+        (Math.random() - 0.5) * 1.2
+      ));
+      const bCurve = new THREE.CatmullRomCurve3([bStart, bMid, bEnd]);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(bCurve, 8, coreRad * 0.6, 4, false), coreMat));
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(bCurve, 8, coreRad * 1.5, 5, false), glowMat));
+    }
+    return group;
+  }
+
+  /**
+   * Tạo hình khối bức tường sóng thần uốn cong (C-shaped curling barrel wave) chạy dọc theo cung tròn
+   * hướng mặt sóng cuộn đổ về tâm (0, 0, 0)
+   */
+  function createCurlingWaveGeometry(arcRadius, arcSpan, waveHeight, curlDepth, arcSegs, profileSegs) {
+    const aSegs = arcSegs || 16;
+    const pSegs = profileSegs || 10;
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+
+    // Profile (u = 0 đáy chân sóng -> u = 1 đỉnh mào sóng cuộn đổ vào trong tâm)
+    for (let i = 0; i <= aSegs; i++) {
+      const u = i / aSegs;
+      const theta = (u - 0.5) * arcSpan;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      // Độ cao gợn nhẹ ở 2 mép để nối mượt thành bức tường sóng liên hoàn
+      const crestMod = 0.84 + 0.16 * Math.sin(u * Math.PI);
+
+      for (let j = 0; j <= pSegs; j++) {
+        const v = j / pSegs;
+        let dr = 0;
+        let y = 0;
+        if (v < 0.72) {
+          // Thân sóng dốc dựng đứng rồi bắt đầu uốn cong vào tâm
+          const k = v / 0.72;
+          y = Math.sin(k * Math.PI * 0.5) * waveHeight * crestMod;
+          dr = -Math.pow(k, 1.8) * curlDepth * 0.52;
+        } else {
+          // Đỉnh mào sóng cuộn tròn đổ ập về phía tâm
+          const k = (v - 0.72) / 0.28;
+          const curlAng = k * Math.PI * 0.85;
+          y = waveHeight * crestMod - (1 - Math.cos(curlAng)) * waveHeight * 0.18;
+          dr = -curlDepth * (0.52 + Math.sin(curlAng) * 0.58);
+        }
+        const r = Math.max(0.5, arcRadius + dr);
+        positions.push(cosT * r, y, sinT * r);
+        normals.push(-cosT, 0.35, -sinT);
+        uvs.push(u, v);
+      }
+    }
+
+    const row = pSegs + 1;
+    for (let i = 0; i < aSegs; i++) {
+      for (let j = 0; j < pSegs; j++) {
+        const a = i * row + j;
+        const b = (i + 1) * row + j;
+        const c = (i + 1) * row + (j + 1);
+        const d = i * row + (j + 1);
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  /**
+   * Tạo texture Vòng Tròn Thái Cực Âm Dương + Bát Quái Trung Hoa sắc nét (512x512) cho Chiêu Nộ Hệ Băng
+   */
+  function createYinYangTexture() {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const cx = size / 2;
+    const cy = size / 2;
+
+    ctx.clearRect(0, 0, size, size);
+
+    // Hào quang ngoài cùng
+    const outerGlow = ctx.createRadialGradient(cx, cy, 120, cx, cy, 250);
+    outerGlow.addColorStop(0, 'rgba(130, 235, 255, 0.38)');
+    outerGlow.addColorStop(0.75, 'rgba(70, 195, 255, 0.22)');
+    outerGlow.addColorStop(1, 'rgba(20, 120, 220, 0)');
+    ctx.fillStyle = outerGlow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 250, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Vòng viền Bát Quái ngoài
+    ctx.strokeStyle = 'rgba(215, 250, 255, 0.92)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 238, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(120, 225, 255, 0.78)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 182, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Vẽ 8 quẻ Bát Quái (Bagua Trigrams) xung quanh vòng tròn
+    const trigrams = [
+      [1, 1, 1], [0, 1, 1], [1, 0, 1], [0, 0, 1],
+      [1, 1, 0], [0, 1, 0], [1, 0, 0], [0, 0, 0],
+    ];
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI * 2) / 8;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#dffaff';
+      for (let bar = 0; bar < 3; bar++) {
+        const y = -194 - bar * 13;
+        if (trigrams[i][bar] === 1) {
+          ctx.fillRect(-26, y, 52, 7);
+        } else {
+          ctx.fillRect(-26, y, 21, 7);
+          ctx.fillRect(5, y, 21, 7);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Hình Thái Cực Âm Dương chuẩn cổ điển (bán kính R = 162)
+    const R = 162;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Nền Âm (Xanh đen băng sâu)
+    ctx.fillStyle = '#071c36';
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+    // Nửa Dương (Trắng tuyết phát sáng)
+    ctx.fillStyle = '#f2fcff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, -Math.PI / 2, Math.PI / 2, false);
+    ctx.arc(cx, cy + R / 2, R / 2, Math.PI / 2, -Math.PI / 2, true);
+    ctx.arc(cx, cy - R / 2, R / 2, Math.PI / 2, -Math.PI / 2, false);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mắt Âm trong phần Dương
+    ctx.fillStyle = '#071c36';
+    ctx.beginPath();
+    ctx.arc(cx, cy - R / 2, R * 0.145, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mắt Dương trong phần Âm
+    ctx.fillStyle = '#f2fcff';
+    ctx.beginPath();
+    ctx.arc(cx, cy + R / 2, R * 0.145, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Viền phát sáng bọc hình Thái Cực
+    ctx.strokeStyle = '#9cf0ff';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   class VFXManager {
     constructor(scene, floatingLayerEl) {
       this.scene = scene;
@@ -453,6 +680,7 @@
       this._tmpDir = new THREE.Vector3();
       this._glowTex = Game.Models.createSoftGlowTexture();
       this._circleTex = Game.Models.createMagicCircleTexture();
+      this._yinYangTex = createYinYangTexture();
       this._leafBladeGeo = createLeafBladeGeometry();
       this._leafSpineGeo = createLeafSpineGeometry();
       this._slashOuterGeo = createTaperedCrescentGeometry(0.95, 2.15, Math.PI * 0.88, 22);
@@ -1049,136 +1277,193 @@
       const root = new THREE.Group();
       this.scene.add(root);
 
-      const palmMat = new THREE.MeshStandardMaterial({
-        color: 0x5c34f0,
-        emissive: 0x4520c9,
-        emissiveIntensity: 0.85,
+      const initTgt = targetGetter();
+
+      // === 1. 4 LỚP TƯỜNG SẮT KHỔNG LỒ TỪ TỪ DỒN ÉP VÀO KẺ ĐỊCH ===
+      const ironMat = new THREE.MeshStandardMaterial({
+        color: 0x262b38,
+        emissive: 0x120f24,
+        emissiveIntensity: 0.55,
+        roughness: 0.32,
+        metalness: 0.88,
+      });
+      const ironRimMat = new THREE.MeshStandardMaterial({
+        color: 0x454d63,
+        emissive: 0x291c59,
+        emissiveIntensity: 0.65,
+        roughness: 0.25,
+        metalness: 0.92,
+      });
+      const wallRuneMat = new THREE.MeshBasicMaterial({
+        color: 0x9c7aff,
         transparent: true,
-        opacity: 0.86,
-        roughness: 0.28,
-        metalness: 0.45,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
       });
-      const fingerMat = new THREE.MeshStandardMaterial({
-        color: 0x7c54ff,
-        emissive: 0x5a36e6,
-        emissiveIntensity: 0.95,
-        roughness: 0.22,
-        metalness: 0.5,
-      });
-      const jointMat = new THREE.MeshStandardMaterial({
-        color: 0x9cf7ff,
-        emissive: 0x62e5ff,
-        emissiveIntensity: 1.25,
-        roughness: 0.15,
+      const wallArcMat = new THREE.MeshBasicMaterial({
+        color: 0x8ef2ff,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
       });
 
-      /**
-       * Dựng 1 Bàn Tay Khổng Lồ sắc nét hướng mũi ngón tay xuống dưới (-Y) để đâm từ trên trời xuống!
-       */
-      function buildGiantArticulatedHand() {
-        const hand = new THREE.Group();
-        // Cổ tay & cẳng tay năng lượng
-        const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.62, 2.2, 10), palmMat);
-        wrist.position.y = 2.4;
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.12, 8, 16), jointMat);
-        cuff.rotation.x = Math.PI / 2;
-        cuff.position.y = 1.4;
-        // Lòng bàn tay rộng & mu bàn tay nổi khối
-        const palm = new THREE.Mesh(new THREE.BoxGeometry(2.15, 2.1, 0.62), palmMat);
-        palm.position.y = 0.25;
-        const palmBack = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.7, 0.78), palmMat);
-        palmBack.position.y = 0.35;
-        hand.add(wrist, cuff, palm, palmBack);
+      const ironWalls = [];
+      for (let w = 0; w < 4; w++) {
+        const wallAngle = (w * Math.PI) / 2 + Math.PI / 4;
+        const wg = new THREE.Group();
 
-        // 4 Ngón tay rõ từng đốt (Trỏ, Giữa, Áp út, Út) hướng xuống -Y
-        const fingerSpecs = [
-          { x: -0.78, len: 1.95, r: 0.20, splay: 0.10 },
-          { x: -0.26, len: 2.25, r: 0.21, splay: 0.03 },
-          { x: 0.26, len: 2.12, r: 0.20, splay: -0.04 },
-          { x: 0.78, len: 1.72, r: 0.17, splay: -0.12 },
-        ];
-        fingerSpecs.forEach((f) => {
-          const fg = new THREE.Group();
-          fg.position.set(f.x, -0.82, 0);
-          fg.rotation.z = f.splay;
+        // Thân tường sắt nguyên khối + 4 lớp gờ thép cường lực chồng lớp
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(7.2, 8.6, 0.72), ironMat);
+        slab.position.y = 4.3;
+        wg.add(slab);
 
-          // Khớp gốc ngón tay (knuckle)
-          const knuckle = new THREE.Mesh(new THREE.SphereGeometry(f.r * 1.15, 8, 8), jointMat);
-          // Đốt 1 (proximal phalanx)
-          const seg1Len = f.len * 0.48;
-          const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 0.92, f.r, seg1Len, 8), fingerMat);
-          seg1.position.y = -seg1Len * 0.5;
-          // Khớp giữa ngón tay
-          const midJoint = new THREE.Mesh(new THREE.SphereGeometry(f.r * 0.98, 8, 8), jointMat);
-          midJoint.position.y = -seg1Len;
-          // Đốt 2 + Đầu ngón tay thuôn nhọn (distal phalanx — hơi khum về phía trước tạo dáng đâm/chụp uy lực)
-          const seg2Len = f.len * 0.52;
-          const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 0.55, f.r * 0.88, seg2Len, 8), fingerMat);
-          seg2.position.set(0, -seg1Len - seg2Len * 0.48, 0.14);
-          seg2.rotation.x = -0.22;
-          // Đầu móng phát quang sét sắc nhọn
-          const nail = new THREE.Mesh(new THREE.ConeGeometry(f.r * 0.55, 0.48, 6), jointMat);
-          nail.rotation.x = Math.PI - 0.22;
-          nail.position.set(0, -seg1Len - seg2Len - 0.16, 0.24);
+        for (let rib = 0; rib < 3; rib++) {
+          const ribMesh = new THREE.Mesh(new THREE.BoxGeometry(7.55, 0.42, 0.96), ironRimMat);
+          ribMesh.position.y = 1.6 + rib * 2.6;
+          wg.add(ribMesh);
+        }
+        // Hai trụ sắt gia cố hai bên & 5 chông sắt trên đỉnh
+        for (let side = -1; side <= 1; side += 2) {
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.68, 9.2, 1.05), ironRimMat);
+          pillar.position.set(side * 3.55, 4.6, 0);
+          wg.add(pillar);
+        }
+        for (let sp = -2; sp <= 2; sp++) {
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.45, 4), ironRimMat);
+          spike.position.set(sp * 1.45, 9.25, 0);
+          wg.add(spike);
+        }
+        // Phù văn lôi điện khắc sáng mặt trong tường sắt
+        const runeFrame = new THREE.Mesh(new THREE.RingGeometry(1.65, 2.05, 6), wallRuneMat);
+        runeFrame.position.set(0, 4.5, 0.42);
+        const runeCore = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.02, 6), wallArcMat);
+        runeCore.position.set(0, 4.5, 0.44);
+        const runeV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 6.8, 0.08), wallArcMat);
+        runeV.position.set(0, 4.5, 0.42);
+        wg.add(runeFrame, runeCore, runeV);
 
-          fg.add(knuckle, seg1, midJoint, seg2, nail);
-          hand.add(fg);
-        });
-
-        // Ngón cái (Thumb) tách rõ bên hông bàn tay với 2 đốt khớp
-        const thumb = new THREE.Group();
-        thumb.position.set(-1.12, -0.05, 0.22);
-        thumb.rotation.z = 0.58;
-        thumb.rotation.x = -0.28;
-        const tJoint1 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), jointMat);
-        const tSeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.85, 8), fingerMat);
-        tSeg1.position.y = -0.42;
-        const tJoint2 = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 8), jointMat);
-        tJoint2.position.y = -0.85;
-        const tSeg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 0.82, 8), fingerMat);
-        tSeg2.position.set(0.12, -1.24, 0.10);
-        tSeg2.rotation.z = -0.26;
-        const tNail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 6), jointMat);
-        tNail.rotation.x = Math.PI;
-        tNail.position.set(0.22, -1.72, 0.14);
-        thumb.add(tJoint1, tSeg1, tJoint2, tSeg2, tNail);
-        hand.add(thumb);
-
-        return hand;
+        wg.position.set(
+          initTgt.x + Math.cos(wallAngle) * 11.2,
+          -9.0,
+          initTgt.z + Math.sin(wallAngle) * 11.2
+        );
+        wg.lookAt(initTgt.x, -9.0, initTgt.z);
+        root.add(wg);
+        ironWalls.push({ group: wg, angle: wallAngle });
       }
 
-      const handCount = 10;
-      const hands = [];
-      const initTgt = targetGetter();
-      for (let i = 0; i < handCount; i++) {
-        const h = buildGiantArticulatedHand();
-        const a = (i / handCount) * Math.PI * 2;
-        const spreadR = i === handCount - 1 ? 0 : 2.6 + (i % 3) * 1.4;
-        const startX = initTgt.x + Math.cos(a) * (spreadR + 3.2);
-        const startZ = initTgt.z + Math.sin(a) * (spreadR + 3.2);
-        const targetX = initTgt.x + Math.cos(a) * (spreadR * 0.42);
-        const targetZ = initTgt.z + Math.sin(a) * (spreadR * 0.42);
-        h.position.set(startX, 24, startZ);
-        h.rotation.y = -a + Math.PI * 0.5;
-        h.scale.setScalar(i === handCount - 1 ? 1.55 : 1.05);
-        root.add(h);
-        hands.push({
-          group: h,
-          startPos: new THREE.Vector3(startX, 24, startZ),
-          endPos: new THREE.Vector3(targetX, 2.2, targetZ),
-          dropStart: 0.45 + i * 0.26,
-          dropDur: 0.42,
+      // === 2. 1 CHƯỞNG ẤN LÔI THẦN KHỔNG LỒ (TẤN CÔNG DỒN DẬP 360 ĐỘ TỪ MỌI PHÍA HƯỚNG XUỐNG) ===
+      const palmCoreMat = new THREE.MeshStandardMaterial({
+        color: 0x8e6bff,
+        emissive: 0x6238ff,
+        emissiveIntensity: 1.25,
+        transparent: true,
+        opacity: 0.92,
+        roughness: 0.16,
+        metalness: 0.4,
+      });
+      const palmBrightMat = new THREE.MeshBasicMaterial({
+        color: 0xd9faff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sealRingMat = new THREE.MeshBasicMaterial({
+        color: 0x9c7aff,
+        transparent: true,
+        opacity: 0.82,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const palmSeal = new THREE.Group();
+      // Vòng pháp ấn xoay sau lưng Chưởng Ấn (mặt ấn hướng theo +Z để lookAt(tgt) ép thẳng lòng bàn tay vào địch!)
+      const sealHalo = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.35, 32), sealRingMat);
+      sealHalo.position.z = -0.35;
+      const sealInnerRing = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.05, 8), palmBrightMat);
+      sealInnerRing.position.z = -0.25;
+      const sealDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(3.2, 24),
+        new THREE.MeshBasicMaterial({
+          map: this._circleTex,
+          color: 0x8ef2ff,
+          transparent: true,
+          opacity: 0.62,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      sealDisc.position.z = -0.38;
+      palmSeal.add(sealHalo, sealInnerRing, sealDisc);
+
+      // Bàn tay Chưởng Ấn điêu khắc nổi khối (hướng lòng bàn tay về +Z)
+      const palmBase = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.4, 0.58), palmCoreMat);
+      palmBase.position.set(0, -0.35, 0.1);
+      const palmCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), palmBrightMat);
+      palmCrest.scale.set(1.0, 1.2, 0.45);
+      palmCrest.position.set(0, -0.35, 0.46);
+      palmSeal.add(palmBase, palmCrest);
+
+      const palmFingers = [
+        { x: -0.92, len: 2.15, r: 0.24, splay: 0.14 },
+        { x: -0.32, len: 2.55, r: 0.25, splay: 0.04 },
+        { x: 0.30, len: 2.42, r: 0.24, splay: -0.04 },
+        { x: 0.90, len: 1.92, r: 0.21, splay: -0.14 },
+      ];
+      palmFingers.forEach((f) => {
+        const fg = new THREE.Group();
+        fg.position.set(f.x, 0.85, 0.1);
+        fg.rotation.z = f.splay;
+        const seg = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 0.72, f.r, f.len, 8), palmCoreMat);
+        seg.position.y = f.len * 0.5;
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(f.r * 0.85, 8, 8), palmBrightMat);
+        tip.position.y = f.len;
+        fg.add(seg, tip);
+        palmSeal.add(fg);
+      });
+      // Ngón cái Chưởng Ấn
+      const thumbG = new THREE.Group();
+      thumbG.position.set(-1.32, -0.25, 0.16);
+      thumbG.rotation.z = 0.72;
+      const tSeg = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 1.55, 8), palmCoreMat);
+      tSeg.position.y = 0.75;
+      const tTip = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), palmBrightMat);
+      tTip.position.y = 1.55;
+      thumbG.add(tSeg, tTip);
+      palmSeal.add(thumbG);
+
+      root.add(palmSeal);
+
+      // 10 nhịp đánh liên hoàn 360 độ từ mọi phía hướng xuống (giữ nguyên 10 nhịp -> tổng sát thương không đổi!)
+      const strikeCount = 10;
+      const strikes = [];
+      for (let i = 0; i < strikeCount; i++) {
+        const isFinal = i === strikeCount - 1;
+        // Phân bố 360 độ đều khắp mọi phía quanh mục tiêu (góc phương vị xoay vòng + góc cao 32°..64°)
+        const azim = isFinal ? 0 : (i * (Math.PI * 2) / 9) + (i % 2) * 0.35;
+        const elev = isFinal ? Math.PI * 0.47 : (0.52 + (i % 3) * 0.24);
+        const startDist = isFinal ? 16.5 : 13.8;
+        strikes.push({
+          azim,
+          elev,
+          startDist,
+          scale: isFinal ? 1.85 : 1.25,
+          startT: 0.35 + i * 0.32,
+          dur: isFinal ? 0.42 : 0.30,
           impacted: false,
         });
       }
 
-      let floorBolts = [];
+      let activeBolts = [];
       let boltTimer = 0;
       const totalDur = 4.25;
 
       function clearBolts() {
-        for (let i = 0; i < floorBolts.length; i++) vfx._disposeObject(floorBolts[i]);
-        floorBolts.length = 0;
+        for (let i = 0; i < activeBolts.length; i++) vfx._disposeObject(activeBolts[i]);
+        activeBolts.length = 0;
       }
 
       return this._add({
@@ -1188,63 +1473,112 @@
         update(dt) {
           const t = this.age;
           const target = targetGetter();
+          const endFade = t > totalDur - 0.55 ? Math.max(0, (totalDur - t) / 0.55) : 1;
 
-          for (let i = 0; i < handCount; i++) {
-            const h = hands[i];
-            if (t < h.dropStart) {
-              // Treo trên bầu trời tối sầm rung nhẹ tích tụ lôi điện
-              h.group.position.set(
-                h.startPos.x,
-                18 + Math.sin(t * 6 + i) * 0.5,
-                h.startPos.z
-              );
-            } else if (!h.impacted) {
-              const p = Math.min(1, (t - h.dropStart) / h.dropDur);
-              const ease = p * p * p;
-              h.group.position.lerpVectors(
-                vfx._tmpVec.set(h.startPos.x, 18, h.startPos.z),
-                h.endPos,
-                ease
-              );
-              if (p >= 1) {
-                h.impacted = true;
-                vfx.spawnShockwave(h.endPos, 0x8f6bff, i === handCount - 1 ? 13.5 : 6.2, 0.52);
-                vfx.spawnParticleBurst(
-                  new THREE.Vector3(h.endPos.x, 1.4, h.endPos.z),
-                  i % 2 === 0 ? 0x9b75ff : 0x8ef2ff,
-                  i === handCount - 1 ? 52 : 22,
-                  12,
-                  0.78,
-                  0.58
-                );
-                if (callbacks && callbacks.onHandImpact) callbacks.onHandImpact(i);
-              }
-            } else {
-              // Sau khi đâm xuống thì tan mờ dần ở cuối chiêu
-              if (t > totalDur - 0.65) {
-                const fade = Math.max(0, (totalDur - t) / 0.65);
-                h.group.scale.setScalar((i === handCount - 1 ? 1.55 : 1.05) * fade);
-              }
+          // 1. Cập nhật 4 lớp tường sắt trồi lên rồi từ từ ép sát dồn vào kẻ địch!
+          const riseP = Math.min(1, t / 0.5);
+          const crushP = Math.min(1, Math.max(0, (t - 0.35) / (totalDur - 1.0)));
+          const wallRadius = 11.2 - Math.pow(crushP, 1.35) * 8.6; // 11.2m -> 2.6m ép sát mục tiêu
+          const wallY = -9.0 * (1 - riseP * riseP) - (1 - endFade) * 9.5;
+          for (let w = 0; w < 4; w++) {
+            const iw = ironWalls[w];
+            const wx = target.x + Math.cos(iw.angle) * wallRadius;
+            const wz = target.z + Math.sin(iw.angle) * wallRadius;
+            iw.group.position.set(wx, wallY, wz);
+            iw.group.lookAt(target.x, wallY, target.z);
+          }
+
+          // 2. Cập nhật 1 Chưởng Ấn duy nhất biến ảo đánh dồn dập 360 độ từ mọi hướng xuống kẻ địch!
+          sealHalo.rotation.z += dt * 5.2;
+          sealInnerRing.rotation.z -= dt * 7.5;
+          sealDisc.rotation.z += dt * 3.8;
+
+          let activeStrike = null;
+          for (let i = 0; i < strikeCount; i++) {
+            const st = strikes[i];
+            if (t >= st.startT && t <= st.startT + st.dur + 0.08) {
+              activeStrike = { st, idx: i };
+              break;
+            }
+            if (t > st.startT + st.dur && !st.impacted) {
+              st.impacted = true;
+              if (callbacks && callbacks.onHandImpact) callbacks.onHandImpact(i);
             }
           }
 
-          // Tia sét giật xung quanh mặt sân tối sầm
+          if (activeStrike) {
+            const { st, idx } = activeStrike;
+            palmSeal.visible = true;
+            const p = Math.min(1, (t - st.startT) / st.dur);
+            const ease = p * p * p;
+            const dist = st.startDist * (1 - ease * 0.86);
+            const cosE = Math.cos(st.elev);
+            const sx = target.x + Math.cos(st.azim) * cosE * dist;
+            const sy = Math.max(1.2, target.y + Math.sin(st.elev) * dist);
+            const sz = target.z + Math.sin(st.azim) * cosE * dist;
+
+            palmSeal.position.set(sx, sy, sz);
+            palmSeal.lookAt(target.x, Math.max(1.1, target.y), target.z);
+            palmSeal.scale.setScalar(st.scale * (0.85 + ease * 0.25) * endFade);
+
+            if (p >= 1 && !st.impacted) {
+              st.impacted = true;
+              const isFinal = idx === strikeCount - 1;
+              vfx.spawnShockwave(target, isFinal ? 0x8ef2ff : 0x9b75ff, isFinal ? 15.0 : 7.5, isFinal ? 0.6 : 0.36);
+              vfx.spawnParticleBurst(
+                new THREE.Vector3(target.x, 1.5, target.z),
+                idx % 2 === 0 ? 0x8ef2ff : 0xb08aff,
+                isFinal ? 64 : 26,
+                isFinal ? 15 : 11,
+                0.78,
+                0.55
+              );
+              if (callbacks && callbacks.onHandImpact) callbacks.onHandImpact(idx);
+            }
+          } else {
+            palmSeal.visible = false;
+          }
+
+          // 3. Các tia sét 3D dày sắc nét giáng dồn dập từ bầu trời và từ 4 bức tường sắt vào kẻ địch!
           boltTimer += dt;
-          if (boltTimer >= 0.095 && t < totalDur - 0.15) {
+          if (boltTimer >= 0.065 && t < totalDur - 0.15) {
             boltTimer = 0;
             clearBolts();
-            for (let b = 0; b < 10; b++) {
+            // 4 tia sét chủ lực giáng thẳng từ bầu trời xuống mục tiêu
+            for (let b = 0; b < 4; b++) {
               const a1 = Math.random() * Math.PI * 2;
-              const r1 = 2 + Math.random() * 12;
-              const bolt = createLightningBoltLine(
-                new THREE.Vector3(target.x + Math.cos(a1) * r1, 16, target.z + Math.sin(a1) * r1),
-                new THREE.Vector3(target.x + (Math.random() - 0.5) * 6, 0.3, target.z + (Math.random() - 0.5) * 6),
-                b % 2 === 0 ? 0x8ef2ff : 0xa574ff,
-                1.35,
-                7
+              const r1 = 1.5 + Math.random() * 9.5;
+              const bolt = createThickLightningBolt(
+                new THREE.Vector3(target.x + Math.cos(a1) * r1, 18.5, target.z + Math.sin(a1) * r1),
+                new THREE.Vector3(target.x + (Math.random() - 0.5) * 2.2, 0.4 + Math.random() * 1.4, target.z + (Math.random() - 0.5) * 2.2),
+                b % 2 === 0 ? 0x7ef2ff : 0xa574ff,
+                0.095,
+                1.55,
+                8,
+                true
               );
               root.add(bolt);
-              floorBolts.push(bolt);
+              activeBolts.push(bolt);
+            }
+            // 4 tia hồ quang bắn trực tiếp từ 4 bức tường sắt kẹp vào mục tiêu
+            for (let w = 0; w < 4; w++) {
+              const iw = ironWalls[w];
+              const wStart = new THREE.Vector3(
+                iw.group.position.x,
+                2.2 + Math.random() * 4.5,
+                iw.group.position.z
+              );
+              const wBolt = createThickLightningBolt(
+                wStart,
+                new THREE.Vector3(target.x + (Math.random() - 0.5) * 1.4, 1.3 + Math.random() * 1.2, target.z + (Math.random() - 0.5) * 1.4),
+                w % 2 === 0 ? 0x9cf7ff : 0xb388ff,
+                0.072,
+                0.95,
+                6,
+                false
+              );
+              root.add(wBolt);
+              activeBolts.push(wBolt);
             }
           }
           if (t >= totalDur - 0.1) clearBolts();
@@ -1329,9 +1663,10 @@
     }
 
     /**
-     * THỦY DPS Q — THẤT SẮC THỦY LONG QUYỂN:
-     * Nước từ trên trời đổ xuống tạo vòi rồng xoáy khổng lồ tại vị trí kẻ địch,
-     * có Rồng, Rắn và Cá Mập phát sáng 7 sắc cầu vồng bơi quanh vòng xoáy tấn công liên hoàn!
+     * THỦY DPS Q — ĐẠI HỒNG THỦY THẤT SẮC LONG QUYỂN (2X SCALE + BỨC TƯỜNG SÓNG THẦN ĐỔ DỒN DẬP QUANH KHÁN ĐÀI):
+     * Hiệu ứng vòi rồng, thác trời và bộ 3 Thủy Quái 7 sắc to gấp 2 lần,
+     * bao quanh toàn bộ khán đài là 2 tầng bức tường sóng thần uốn cong cuồn cuộn có bọt trắng
+     * đổ dồn dập 360° về trung tâm!
      */
     spawnWaterTsunamiQ(targetGetter, duration, onTick) {
       const vfx = this;
@@ -1342,57 +1677,57 @@
       const initTgt = targetGetter();
       root.position.set(initTgt.x, 0, initTgt.z);
 
-      // 1. Thác nước từ trên trời đổ thẳng xuống + Cột vòi rồng xoáy (Waterspout)
+      // 1. Thác nước từ trên trời đổ thẳng xuống + Cột vòi rồng xoáy (TO GẤP 2 LẦN!)
       const cascadeMat = new THREE.MeshBasicMaterial({
         color: 0x38b6ff,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.36,
         side: THREE.DoubleSide,
         blending: THREE.NormalBlending,
         depthWrite: false,
       });
-      const skyWaterfall = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 1.8, 26, 20, 1, true), cascadeMat);
-      skyWaterfall.position.y = 13;
+      const skyWaterfall = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 3.6, 34, 24, 1, true), cascadeMat);
+      skyWaterfall.position.y = 17;
       root.add(skyWaterfall);
 
       const vortexMat = new THREE.MeshBasicMaterial({
         color: 0x1688ff,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.30,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const vortex = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 1.8, 12.5, 24, 1, true), vortexMat);
-      vortex.position.y = 6.2;
+      const vortex = new THREE.Mesh(new THREE.CylinderGeometry(11.2, 3.6, 22, 28, 1, true), vortexMat);
+      vortex.position.y = 11.0;
       root.add(vortex);
 
-      // Các vòng xoáy bọt nước cầu vồng quanh vòi rồng
+      // Các vòng xoáy bọt nước cầu vồng quanh vòi rồng (2x)
       const RAINBOW_7 = [0xff2a2a, 0xff8c1a, 0xffe629, 0x2be65c, 0x1aa8ff, 0x5252ff, 0xc23bff];
       const vortexRings = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         const rm = new THREE.MeshBasicMaterial({
           color: i % 2 === 0 ? 0xa6f6ff : RAINBOW_7[i % 7],
           transparent: true,
-          opacity: 0.55,
+          opacity: 0.56,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
         });
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2 + i * 0.78, 0.09, 6, 26), rm);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2 + i * 1.45, 0.16, 6, 32), rm);
         ring.rotation.x = Math.PI / 2;
-        ring.position.y = 1.2 + i * 2.3;
+        ring.position.y = 2.0 + i * 3.4;
         root.add(ring);
         vortexRings.push({ ring, mat: rm });
       }
 
-      // Hạt nước đổ từ trên trời xuống mặt sân
-      const dropCount = 160;
+      // Hạt nước đổ từ trên trời xuống mặt sân (2x diện tích & dày đặc hơn)
+      const dropCount = 240;
       const dropArr = new Float32Array(dropCount * 3);
       for (let i = 0; i < dropCount; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * 4.2;
+        const r = Math.random() * 8.4;
         dropArr[i * 3] = Math.cos(a) * r;
-        dropArr[i * 3 + 1] = Math.random() * 24;
+        dropArr[i * 3 + 1] = Math.random() * 32;
         dropArr[i * 3 + 2] = Math.sin(a) * r;
       }
       const dropGeo = new THREE.BufferGeometry();
@@ -1400,7 +1735,7 @@
       const dropMat = new THREE.PointsMaterial({
         map: this._glowTex,
         color: 0x99f2ff,
-        size: 0.65,
+        size: 1.15,
         transparent: true,
         opacity: 0.88,
         blending: THREE.AdditiveBlending,
@@ -1409,7 +1744,69 @@
       const rainDrops = new THREE.Points(dropGeo, dropMat);
       root.add(rainDrops);
 
-      // 2. Cá Mập 7 Sắc Cầu Vồng (Rainbow Giant Shark) bơi quanh vòng xoáy!
+      // 2. CÁC BỨC TƯỜNG SÓNG THẦN QUANH KHÁN ĐÀI ĐỔ DỒN DẬP 360° VỀ TRUNG TÂM (ĐIÊU LUYỆN!)
+      // Đặt tại tâm lôi đài (0, 0, 0) để bao trọn vành đai khán đài bát giác
+      const arenaWavesRoot = new THREE.Group();
+      this.scene.add(arenaWavesRoot);
+
+      const waveBodyMat = new THREE.MeshStandardMaterial({
+        color: 0x0c66c8,
+        emissive: 0x0b4b9e,
+        emissiveIntensity: 0.65,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.18,
+        metalness: 0.15,
+        side: THREE.DoubleSide,
+      });
+      const waveGlowMat = new THREE.MeshBasicMaterial({
+        color: 0x35d4ff,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const waveFoamMat = new THREE.MeshBasicMaterial({
+        color: 0xe8fbff,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      const waveWallGeo = createCurlingWaveGeometry(1.0, Math.PI * 0.28, 1.0, 0.36, 14, 10);
+      const waveRings = [];
+      // 2 đợt sóng thần nối đuôi nhau liên tục (phase 0 và phase 0.5) đổ ập từ mép khán đài (r=20m) về tâm!
+      for (let layer = 0; layer < 2; layer++) {
+        const ringGroup = new THREE.Group();
+        const segCount = 8;
+        for (let s = 0; s < segCount; s++) {
+          const ang = (s / segCount) * Math.PI * 2 + layer * (Math.PI / segCount);
+          const segPivot = new THREE.Group();
+          segPivot.rotation.y = ang;
+
+          const body = new THREE.Mesh(waveWallGeo, waveBodyMat);
+          const sheen = new THREE.Mesh(waveWallGeo, waveGlowMat);
+          sheen.scale.set(0.985, 1.02, 0.985);
+
+          // Dải bọt sóng trắng xóa cuộn trên đỉnh mào sóng
+          const foamArc = new THREE.Mesh(
+            new THREE.TorusGeometry(0.68, 0.045, 6, 14, Math.PI * 0.25),
+            waveFoamMat
+          );
+          foamArc.rotation.x = Math.PI / 2;
+          foamArc.rotation.z = -Math.PI * 0.125;
+          foamArc.position.y = 0.86;
+
+          segPivot.add(body, sheen, foamArc);
+          ringGroup.add(segPivot);
+        }
+        arenaWavesRoot.add(ringGroup);
+        waveRings.push({ group: ringGroup, phaseOffset: layer * 0.5 });
+      }
+
+      // 3. Cá Mập 7 Sắc Cầu Vồng (2X SCALE!) bơi quanh vòng xoáy
       const rainbowMats = RAINBOW_7.map((c) => new THREE.MeshStandardMaterial({
         color: c,
         emissive: c,
@@ -1442,39 +1839,41 @@
       tailBot.position.set(0, -0.35, -2.65);
       tailBot.rotation.x = Math.PI + 0.55;
       shark.add(dorsalFin, pecL, pecR, tailTop, tailBot);
+      shark.scale.setScalar(2.0);
       root.add(shark);
 
-      // 3. Rắn Biển 7 Sắc Cầu Vồng (Rainbow Sea Serpent)
+      // 4. Rắn Biển 7 Sắc Cầu Vồng (2X SCALE!)
       const serpent = new EasternDragon({
         primaryColor: 0x2be65c,
         bellyColor: 0xfff59d,
         eyeColor: 0xffffff,
         hornColor: 0xff8c1a,
         rainbow: true,
-        scale: 0.72,
+        scale: 1.42,
         segmentCount: 16,
-        segSpacing: 0.42,
+        segSpacing: 0.78,
       });
 
-      // 4. Rồng Nước 7 Sắc Cầu Vồng (Rainbow Water Dragon)
+      // 5. Rồng Nước 7 Sắc Cầu Vồng (2X SCALE!)
       const waterDragon = new EasternDragon({
         primaryColor: 0x1aa8ff,
         bellyColor: 0xffffff,
         eyeColor: 0xffffff,
         hornColor: 0xffe629,
         rainbow: true,
-        scale: 1.02,
+        scale: 1.95,
         segmentCount: 20,
-        segSpacing: 0.44,
+        segSpacing: 0.84,
       });
 
       const extraCleanup = new THREE.Group();
-      extraCleanup.add(serpent.root, waterDragon.root);
+      extraCleanup.add(serpent.root, waterDragon.root, arenaWavesRoot);
       this.scene.add(extraCleanup);
 
       const headPos = new THREE.Vector3();
       const lookPos = new THREE.Vector3();
       let tickTimer = 0.25;
+      let foamTimer = 0;
 
       return this._add({
         obj: root,
@@ -1492,51 +1891,82 @@
             vortexRings[i].ring.rotation.z += dt * (4.5 + i * 1.3);
           }
 
+          // Các bức tường sóng thần quanh khán đài cuồn cuộn dâng cao và đổ dồn dập về trung tâm!
+          const endFade = t > totalDur - 0.6 ? Math.max(0, (totalDur - t) / 0.6) : 1;
+          for (let l = 0; l < waveRings.length; l++) {
+            const wr = waveRings[l];
+            const cycle = (t * 0.78 + wr.phaseOffset) % 1;
+            // Sóng cuộn từ vành đai khán đài (R=20m) lao dồn dập vào trung tâm (R=5.2m)
+            const curR = 20.5 - Math.pow(cycle, 1.25) * 15.3;
+            // Chiều cao sóng dâng vọt lên 11.5m ở giữa đường rồi ập xuống bọt trắng ở tâm!
+            const swell = Math.sin(cycle * Math.PI);
+            const curH = Math.max(0.4, (2.2 + swell * 9.8) * endFade);
+            wr.group.scale.set(curR, curH, curR);
+            wr.group.rotation.y = t * (l === 0 ? 0.35 : -0.32);
+          }
+
+          // Bọt sóng văng tung tóe liên tục quanh vòng sóng ập vào tâm
+          foamTimer += dt;
+          if (foamTimer >= 0.22 && t < totalDur - 0.4) {
+            foamTimer = 0;
+            const fa = Math.random() * Math.PI * 2;
+            vfx.spawnParticleBurst(
+              new THREE.Vector3(Math.cos(fa) * 9.5, 2.2, Math.sin(fa) * 9.5),
+              0xcaf8ff,
+              14,
+              9.0,
+              0.72,
+              0.42
+            );
+          }
+
           // Nước từ trời đổ xuống ào ạt
           const arr = dropGeo.attributes.position.array;
           for (let i = 0; i < dropCount; i++) {
-            arr[i * 3 + 1] -= dt * (18 + (i % 5) * 3.5);
-            if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 22 + Math.random() * 4;
+            arr[i * 3 + 1] -= dt * (24 + (i % 5) * 4.5);
+            if (arr[i * 3 + 1] < 0.2) arr[i * 3 + 1] = 28 + Math.random() * 5;
           }
           dropGeo.attributes.position.needsUpdate = true;
 
-          // Cá Mập 7 sắc bơi quay vòng xoáy
-          const sA = t * 4.2;
-          const sR = 4.6;
-          const sY = 3.2 + Math.sin(t * 4.5) * 1.1;
+          // Cá Mập 7 sắc (2x) bơi quay vòng xoáy rộng
+          const sA = t * 4.0;
+          const sR = 8.8;
+          const sY = 5.4 + Math.sin(t * 4.2) * 1.8;
           shark.position.set(Math.cos(sA) * sR, sY, Math.sin(sA) * sR);
           shark.lookAt(tgt.x + Math.cos(sA + 0.4) * sR, sY, tgt.z + Math.sin(sA + 0.4) * sR);
 
-          // Rắn 7 sắc uốn lượn tầng thấp quanh vòng xoáy
-          const rA = t * 5.2 + 2.1;
-          const rR = 3.8;
-          const rY = 1.8 + Math.sin(t * 5.8) * 0.85;
+          // Rắn 7 sắc (2x) uốn lượn tầng thấp quanh vòng xoáy
+          const rA = t * 4.8 + 2.1;
+          const rR = 7.4;
+          const rY = 3.0 + Math.sin(t * 5.2) * 1.4;
           headPos.set(tgt.x + Math.cos(rA) * rR, rY, tgt.z + Math.sin(rA) * rR);
-          lookPos.set(tgt.x + Math.cos(rA + 0.42) * rR, rY + 0.2, tgt.z + Math.sin(rA + 0.42) * rR);
-          serpent.updatePose(headPos, lookPos, 1.0, t, 0.45);
+          lookPos.set(tgt.x + Math.cos(rA + 0.42) * rR, rY + 0.35, tgt.z + Math.sin(rA + 0.42) * rR);
+          serpent.updatePose(headPos, lookPos, 1.0, t, 0.52);
 
-          // Rồng 7 sắc uốn xoáy tầng cao quanh vòi rồng
-          const wA = -t * 4.5 + 4.2;
-          const wR = 4.8;
-          const wY = 6.2 + Math.sin(t * 3.8) * 2.0;
+          // Rồng 7 sắc (2x) uốn xoáy tầng cao quanh vòi rồng
+          const wA = -t * 4.2 + 4.2;
+          const wR = 9.4;
+          const wY = 10.6 + Math.sin(t * 3.6) * 3.0;
           headPos.set(tgt.x + Math.cos(wA) * wR, wY, tgt.z + Math.sin(wA) * wR);
-          lookPos.set(tgt.x + Math.cos(wA - 0.42) * wR, wY + 0.35, tgt.z + Math.sin(wA - 0.42) * wR);
-          waterDragon.updatePose(headPos, lookPos, 1.0, t, 0.48);
+          lookPos.set(tgt.x + Math.cos(wA - 0.42) * wR, wY + 0.55, tgt.z + Math.sin(wA - 0.42) * wR);
+          waterDragon.updatePose(headPos, lookPos, 1.0, t, 0.56);
 
           tickTimer += dt;
           if (tickTimer >= 0.62) {
             tickTimer -= 0.62;
-            vfx.spawnParticleBurst(new THREE.Vector3(tgt.x, 2.0, tgt.z), 0x52e5ff, 26, 9.5, 0.68, 0.48);
-            vfx.spawnShockwave(tgt, 0x2490ff, 6.5, 0.42);
+            vfx.spawnParticleBurst(new THREE.Vector3(tgt.x, 2.8, tgt.z), 0x52e5ff, 38, 13.5, 0.92, 0.56);
+            vfx.spawnShockwave(tgt, 0x2490ff, 12.5, 0.48);
             if (onTick) onTick();
           }
 
           if (t > totalDur - 0.6) {
-            const fade = Math.max(0, (totalDur - t) / 0.6);
-            cascadeMat.opacity = fade * 0.34;
-            vortexMat.opacity = fade * 0.28;
-            dropMat.opacity = fade * 0.88;
-            for (let i = 0; i < vortexRings.length; i++) vortexRings[i].mat.opacity = fade * 0.55;
+            cascadeMat.opacity = endFade * 0.36;
+            vortexMat.opacity = endFade * 0.30;
+            dropMat.opacity = endFade * 0.88;
+            waveBodyMat.opacity = endFade * 0.78;
+            waveGlowMat.opacity = endFade * 0.42;
+            waveFoamMat.opacity = endFade * 0.92;
+            for (let i = 0; i < vortexRings.length; i++) vortexRings[i].mat.opacity = endFade * 0.56;
           }
         },
       });
@@ -1664,9 +2094,17 @@
       const fwdX = dx0 / len0;
       const fwdZ = dz0 / len0;
 
-      // 1. Đại Cổ Thụ Khổng Lồ (cao 18m) đặt NGAY GIỮA SÂN (0, 0, 0) trong không gian màu xanh!
+      // 1. Đại Cổ Thụ Khổng Lồ (cao 18m) đặt PHÍA SAU LƯNG NGƯỜI CHƠI (thay vì trung tâm sân)!
       const treeGroup = new THREE.Group();
-      treeGroup.position.set(0, 0, 0);
+      let treeX = initCast.x - fwdX * 4.8;
+      let treeZ = initCast.z - fwdZ * 4.8;
+      const treeR = Math.hypot(treeX, treeZ);
+      if (treeR > 16.2) {
+        treeX = (treeX / treeR) * 16.2;
+        treeZ = (treeZ / treeR) * 16.2;
+      }
+      treeGroup.position.set(treeX, 0, treeZ);
+      treeGroup.lookAt(initTgt.x, 0, initTgt.z);
       const greenDomainMat = new THREE.MeshBasicMaterial({
         color: 0x1ee678,
         transparent: true,
@@ -1685,9 +2123,18 @@
         opacity: 0.9,
         flatShading: true,
       });
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 2.4, 12.5, 10), trunkMat);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 2.5, 12.5, 10), trunkMat);
       trunk.position.y = 6.2;
       treeGroup.add(trunk);
+      // Bộ rễ cổ thụ bám chặt mặt sân phía sau lưng người chơi
+      for (let rt = 0; rt < 6; rt++) {
+        const ra = (rt / 6) * Math.PI * 2;
+        const rootMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.75, 4.2, 6), trunkMat);
+        rootMesh.position.set(Math.cos(ra) * 2.1, 0.95, Math.sin(ra) * 2.1);
+        rootMesh.rotation.z = -Math.cos(ra) * 1.05;
+        rootMesh.rotation.x = Math.sin(ra) * 1.05;
+        treeGroup.add(rootMesh);
+      }
       for (let b = 0; b < 5; b++) {
         const a = (b * Math.PI * 2) / 5;
         const bough = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.72, 6.2, 7), trunkMat);
@@ -1785,11 +2232,12 @@
         skyEyes.push(eg);
       }
 
-      // 4. Dây leo bắn từ 4 con mắt xuống trói chặt kẻ địch rồi nổ tung
+      // 4. Dây leo bắn từ 4 con mắt trên trời + 10 dây leo gai trồi lên từ dưới đất xung quanh 360° lao tới trói chặt kẻ địch rồi nổ tung!
       let vinesSpawned = false;
       let exploded = false;
       const vineGroup = new THREE.Group();
       root.add(vineGroup);
+      const groundVines = [];
 
       return this._add({
         obj: root,
@@ -1799,7 +2247,7 @@
           const t = this.age;
           const tgt = targetGetter();
 
-          // Cổ thụ mọc lên mạnh mẽ
+          // Cổ thụ mọc lên mạnh mẽ phía sau lưng người chơi
           const treeGrow = Math.min(1, t / 0.65);
           const endFade = t > totalDur - 0.6 ? Math.max(0, (totalDur - t) / 0.6) : 1;
           treeGroup.scale.setScalar(treeGrow * endFade);
@@ -1851,31 +2299,98 @@
             }
           }
 
-          // Pha 3 (2.3s): Bắn dây leo từ 4 con mắt xuống quấn trói kẻ địch
+          // Pha 3 (2.3s): Bắn dây leo từ 4 con mắt trên trời + 10 dây leo dưới mặt đất xung quanh 360° lao vào quấn trói kẻ địch!
           if (t >= 2.3 && !vinesSpawned) {
             vinesSpawned = true;
             const vineMat = new THREE.MeshStandardMaterial({
               color: 0x32eb7e,
               emissive: 0x1ba352,
-              emissiveIntensity: 0.9,
-              roughness: 0.4,
+              emissiveIntensity: 0.95,
+              roughness: 0.36,
             });
+            const darkVineMat = new THREE.MeshStandardMaterial({
+              color: 0x199e4e,
+              emissive: 0x147a3c,
+              emissiveIntensity: 0.75,
+              roughness: 0.45,
+            });
+            // 4 dây leo từ 4 con mắt trên trời
             for (let i = 0; i < 4; i++) {
               const startP = skyEyes[i].position.clone();
-              const midP = startP.clone().lerp(new THREE.Vector3(tgt.x, 1.2, tgt.z), 0.5);
+              const midP = startP.clone().lerp(new THREE.Vector3(tgt.x, 1.3, tgt.z), 0.5);
               midP.x += (i % 2 === 0 ? -1.8 : 1.8);
-              const curve = new THREE.CatmullRomCurve3([startP, midP, new THREE.Vector3(tgt.x, 1.2, tgt.z)]);
+              const curve = new THREE.CatmullRomCurve3([startP, midP, new THREE.Vector3(tgt.x, 1.3, tgt.z)]);
               const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.22, 6, false), vineMat);
               vineGroup.add(tube);
             }
-            // Vòng dây leo quấn quanh thân kẻ địch
+            // 10 dây leo gai trồi từ dưới đất ở các hướng xung quanh (360°) bò lao tới quấn xoắn từ dưới thân lên trói chặt!
+            for (let g = 0; g < 10; g++) {
+              const ang = (g / 10) * Math.PI * 2 + (g % 2) * 0.18;
+              const startR = 5.2 + (g % 3) * 1.1;
+              const p0 = new THREE.Vector3(tgt.x + Math.cos(ang) * startR, -0.25, tgt.z + Math.sin(ang) * startR);
+              const p1 = new THREE.Vector3(
+                tgt.x + Math.cos(ang + 0.14) * (startR * 0.62),
+                0.75 + (g % 2) * 0.35,
+                tgt.z + Math.sin(ang + 0.14) * (startR * 0.62)
+              );
+              const p2 = new THREE.Vector3(
+                tgt.x + Math.cos(ang + 0.48) * 1.25,
+                0.45 + (g % 3) * 0.42,
+                tgt.z + Math.sin(ang + 0.48) * 1.25
+              );
+              const p3 = new THREE.Vector3(
+                tgt.x + Math.cos(ang + 1.55) * 0.88,
+                1.15 + (g % 4) * 0.32,
+                tgt.z + Math.sin(ang + 1.55) * 0.88
+              );
+              const p4 = new THREE.Vector3(
+                tgt.x + Math.cos(ang + 2.75) * 0.78,
+                1.75 + (g % 3) * 0.28,
+                tgt.z + Math.sin(ang + 2.75) * 0.78
+              );
+              const gCurve = new THREE.CatmullRomCurve3([p0, p1, p2, p3, p4]);
+              const gGeo = new THREE.TubeGeometry(gCurve, 28, 0.16, 6, false);
+              const totalIndices = gGeo.index ? gGeo.index.count : gGeo.attributes.position.count;
+              gGeo.setDrawRange(0, 0);
+              const gMesh = new THREE.Mesh(gGeo, g % 2 === 0 ? vineMat : darkVineMat);
+              vineGroup.add(gMesh);
+              groundVines.push({ geo: gGeo, totalIndices, delay: (g % 5) * 0.04 });
+
+              // Vòng đất vỡ phát sáng nơi dây leo trồi lên
+              const eruptRing = new THREE.Mesh(
+                new THREE.RingGeometry(0.22, 0.52, 12),
+                new THREE.MeshBasicMaterial({
+                  color: 0x5effa3,
+                  transparent: true,
+                  opacity: 0.72,
+                  side: THREE.DoubleSide,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                })
+              );
+              eruptRing.rotation.x = -Math.PI / 2;
+              eruptRing.position.set(p0.x, 0.06, p0.z);
+              vineGroup.add(eruptRing);
+            }
+            // Vòng dây leo siết chặt quanh thân kẻ địch
             for (let c = 0; c < 4; c++) {
-              const coil = new THREE.Mesh(new THREE.TorusGeometry(1.15 - c * 0.08, 0.14, 6, 18), vineMat);
+              const coil = new THREE.Mesh(new THREE.TorusGeometry(1.08 - c * 0.06, 0.14, 6, 18), vineMat);
               coil.rotation.x = Math.PI / 2 + (c - 1.5) * 0.22;
-              coil.position.set(tgt.x, 0.45 + c * 0.45, tgt.z);
+              coil.position.set(tgt.x, 0.45 + c * 0.46, tgt.z);
               vineGroup.add(coil);
             }
             if (callbacks && callbacks.onBind) callbacks.onBind();
+          }
+
+          // Hiệu ứng 10 dây leo dưới đất trườn bò nhanh từ xung quanh lao vào quấn chặt mục tiêu!
+          if (vinesSpawned && !exploded && groundVines.length > 0) {
+            const vineT = t - 2.3;
+            for (let g = 0; g < groundVines.length; g++) {
+              const gv = groundVines[g];
+              const gp = Math.min(1, Math.max(0, (vineT - gv.delay) / 0.42));
+              const ease = 1 - Math.pow(1 - gp, 2);
+              gv.geo.setDrawRange(0, Math.floor(gv.totalIndices * ease));
+            }
           }
 
           // Pha 4 (3.35s): Dây leo & 4 con mắt kích nổ tung kẻ địch!
@@ -1951,10 +2466,11 @@
     }
 
     /**
-     * BĂNG DPS Q — TỨ LONG BĂNG KIẾM BÃO TUYẾT LÃNH ĐỊA:
-     * Cơ thể tỏa ánh sáng trắng -> 4 đại kiếm đầu rồng trắng phóng từ trời xuống chặn 4 hướng quanh địch ->
-     * xoay tốc độ cao tạo cơn lốc bão tuyết vòng đầu rồng cuốn kẻ địch bay lên giữa không trung ->
-     * 4 thanh kiếm trở về dạng kiếm thường rồi đồng loạt đâm xuyên tới kẻ địch!
+     * BĂNG DPS Q — THÁI CỰC ÂM DƯƠNG BĂNG LONG KIẾM TRẬN:
+     * Phía trên bầu trời triệu hồi Vòng Tròn Thái Cực Âm Dương Bát Quái Trung Hoa xoay tròn,
+     * 4 đại kiếm đầu rồng trắng cắm xuống rồi xoay cực nhanh tạo lốc xoáy tinh xảo với
+     * Băng Long cuộn xoáy mượt mà từ mặt đất hướng thẳng lên trời,
+     * sau đó 4 đại kiếm + 10 băng kiếm nhỏ bố trí theo mặt cầu 3D (Oxyz) đồng loạt đâm xuyên từ mọi phía!
      */
     spawnIcePillarQ(targetGetter, callbacks) {
       const vfx = this;
@@ -1968,25 +2484,52 @@
       const iceBladeMat = new THREE.MeshStandardMaterial({
         color: 0xe6faff,
         emissive: 0x70d6ff,
-        emissiveIntensity: 0.85,
+        emissiveIntensity: 0.88,
         roughness: 0.1,
         metalness: 0.25,
       });
       const whiteDragonMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
         emissive: 0xc2f2ff,
-        emissiveIntensity: 0.9,
-        roughness: 0.15,
+        emissiveIntensity: 0.92,
+        roughness: 0.14,
       });
 
-      // Xây dựng 4 Thanh Đại Kiếm Băng (cao 8.5m) có Đầu Rồng Trắng hướng xuống ở phần mũi!
+      // === 1. VÒNG TRÒN THÁI CỰC ÂM DƯƠNG BÁT QUÁI TRUNG HOA XOAY TRÊN BẦU TRỜI ===
+      const yinYangGroup = new THREE.Group();
+      yinYangGroup.position.set(0, 14.5, 0);
+      const yinYangMat = new THREE.MeshBasicMaterial({
+        map: this._yinYangTex,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const yinYangDisc = new THREE.Mesh(new THREE.CircleGeometry(9.6, 48), yinYangMat);
+      yinYangDisc.rotation.x = Math.PI / 2;
+      const yinYangHaloMat = new THREE.MeshBasicMaterial({
+        color: 0x9cf0ff,
+        transparent: true,
+        opacity: 0.65,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const yinYangOuterRing = new THREE.Mesh(new THREE.RingGeometry(9.8, 10.45, 48), yinYangHaloMat);
+      yinYangOuterRing.rotation.x = Math.PI / 2;
+      const yinYangOctRing = new THREE.Mesh(new THREE.RingGeometry(10.8, 11.15, 8), yinYangHaloMat);
+      yinYangOctRing.rotation.x = Math.PI / 2;
+      yinYangGroup.add(yinYangDisc, yinYangOuterRing, yinYangOctRing);
+      yinYangGroup.scale.setScalar(0.01);
+      root.add(yinYangGroup);
+
+      // === 2. 4 THANH ĐẠI KIẾM ĐẦU RỒNG TRẮNG ===
       const swordOrbitGroup = new THREE.Group();
       root.add(swordOrbitGroup);
       const swords = [];
 
       function buildDragonIceSword() {
         const sg = new THREE.Group();
-        // Lưỡi đại kiếm pha lê (mũi hướng -Y để cắm từ trời xuống!)
         const blade = new THREE.Mesh(new THREE.BoxGeometry(0.68, 6.8, 0.22), iceBladeMat);
         blade.position.y = 0;
         const tip = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.8, 4), iceBladeMat);
@@ -1999,7 +2542,6 @@
         hilt.position.y = 4.4;
         sg.add(blade, tip, guard, hilt);
 
-        // Đầu Rồng Trắng điêu khắc gắn hướng mũi xuống dưới (-Y)
         const dHead = new THREE.Group();
         dHead.position.y = -2.4;
         const snout = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.3, 6), whiteDragonMat);
@@ -2023,20 +2565,24 @@
         return { group: sg, dragonHead: dHead };
       }
 
+      // 4 đại kiếm có thêm góc cao 3D (phi) ở pha đâm xuyên Oxyz (từ trên chéo, ngang và dưới chéo)
       const swordAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+      const swordElevs3D = [0.48, -0.22, 0.56, 0.16];
       for (let i = 0; i < 4; i++) {
         const sw = buildDragonIceSword();
         sw.angle = swordAngles[i];
+        sw.elev3D = swordElevs3D[i];
         sw.group.position.set(Math.cos(sw.angle) * 4.4, 24, Math.sin(sw.angle) * 4.4);
         swordOrbitGroup.add(sw.group);
         swords.push(sw);
       }
 
-      // Thêm 10 Cây Băng Kiếm Nhỏ sắc bén (xuất hiện vòng quanh trên không & đồng loạt đâm thẳng tới kẻ địch!)
+      // === 3. 10 CÂY BĂNG KIẾM NHỎ BỐ TRÍ THEO MẶT CẦU 3D (Oxyz) TẤN CÔNG TỪ MỌI PHÍA ===
       const smallSwordGroup = new THREE.Group();
       smallSwordGroup.visible = false;
       root.add(smallSwordGroup);
       const smallSwords = [];
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
       for (let j = 0; j < 10; j++) {
         const sg = new THREE.Group();
         const sBlade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 0.09), iceBladeMat);
@@ -2047,48 +2593,98 @@
         const sGuard = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.14, 0.18), whiteDragonMat);
         sGuard.position.y = 1.65;
         sg.add(sBlade, sTip, sGuard);
-        const a = (j / 10) * Math.PI * 2 + 0.31;
-        const elev = (j % 2 === 0 ? 1.6 : -1.2);
+
+        // Tọa độ cầu 3D Oxyz (Fibonacci sphere dome: từ góc thấp -24° đến đỉnh cao +72° quanh 360°)
+        const phi = -0.42 + (j / 9) * 1.68; // góc cao 3D (elevation)
+        const theta = j * goldenAngle * 2.1; // góc phương vị 360° (azimuth)
+        const dir3D = new THREE.Vector3(
+          Math.cos(phi) * Math.cos(theta),
+          Math.sin(phi),
+          Math.cos(phi) * Math.sin(theta)
+        ).normalize();
+
         smallSwordGroup.add(sg);
         smallSwords.push({
           group: sg,
-          angle: a,
-          elev,
-          launchDelay: j * 0.04,
+          dir3D,
+          launchDelay: j * 0.038,
           hit: false,
         });
       }
 
-      // Cơn Lốc Xoáy Bão Tuyết Vòng Đầu Rồng (hiện ra ở Pha 2 khi 4 kiếm xoay cực nhanh!)
+      // === 4. VÒNG XOÁY BÃO TUYẾT TINH XẢO + BĂNG LONG XOÁY DẦN TỪ MẶT ĐẤT HƯỚNG LÊN TRỜI ===
       const tornadoGroup = new THREE.Group();
-      const tornadoMat = new THREE.MeshBasicMaterial({
-        color: 0xd9f7ff,
+      const ribbonMats = [];
+      // 6 dải lụa gió băng xoắn ốc mượt mà vươn dần từ mặt đất lên bầu trời (thay thế khối trụ thô)
+      for (let r = 0; r < 6; r++) {
+        const baseA = (r / 6) * Math.PI * 2;
+        const pts = [];
+        for (let step = 0; step <= 26; step++) {
+          const u = step / 26;
+          const ang = baseA + u * Math.PI * 4.2;
+          const rad = 1.35 + Math.pow(u, 1.15) * 4.8;
+          const y = 0.25 + u * 12.6;
+          pts.push(new THREE.Vector3(Math.cos(ang) * rad, y, Math.sin(ang) * rad));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const rMat = new THREE.MeshBasicMaterial({
+          color: r % 2 === 0 ? 0xe0faff : 0x70dcff,
+          transparent: true,
+          opacity: 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        ribbonMats.push(rMat);
+        tornadoGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.14 + (r % 2) * 0.06, 6, false), rMat));
+      }
+
+      // Hạt tuyết tinh thể cuộn xoáy bay từ mặt đất hướng lên trời
+      const snowCount = 150;
+      const snowArr = new Float32Array(snowCount * 3);
+      const snowMeta = [];
+      for (let i = 0; i < snowCount; i++) {
+        const u = Math.random();
+        const a = Math.random() * Math.PI * 2;
+        snowMeta.push({ u, a, speed: 0.42 + Math.random() * 0.35 });
+        const rad = 1.6 + u * 4.8;
+        snowArr[i * 3] = Math.cos(a) * rad;
+        snowArr[i * 3 + 1] = u * 12.5;
+        snowArr[i * 3 + 2] = Math.sin(a) * rad;
+      }
+      const snowGeo = new THREE.BufferGeometry();
+      snowGeo.setAttribute('position', new THREE.BufferAttribute(snowArr, 3));
+      const snowMat = new THREE.PointsMaterial({
+        map: this._glowTex,
+        color: 0xe6fbff,
+        size: 0.62,
         transparent: true,
-        opacity: 0.34,
-        side: THREE.DoubleSide,
+        opacity: 0.88,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const funnel = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 1.6, 12.5, 22, 1, true), tornadoMat);
-      funnel.position.y = 6.2;
-      tornadoGroup.add(funnel);
+      tornadoGroup.add(new THREE.Points(snowGeo, snowMat));
 
-      const vortexDragons = [];
-      for (let k = 0; k < 2; k++) {
-        const vd = new EasternDragon({
-          primaryColor: 0xd9f7ff,
-          bellyColor: 0xffffff,
-          eyeColor: 0x38d9ff,
-          hornColor: 0xffffff,
-          scale: 0.78,
-          segmentCount: 14,
-          segSpacing: 0.42,
-        });
-        this.scene.add(vd.root);
-        vortexDragons.push(vd);
-      }
+      // Băng Long uyển chuyển cuộn xoáy dần từ mặt đất (y=0.6m) vút lên bầu trời (y=12.6m)!
+      const risingIceDragon = new EasternDragon({
+        primaryColor: 0xc2f5ff,
+        bellyColor: 0xffffff,
+        eyeColor: 0x38d9ff,
+        hornColor: 0xffffff,
+        scale: 1.05,
+        segmentCount: 22,
+        segSpacing: 0.42,
+      });
+      const twinIceDragon = new EasternDragon({
+        primaryColor: 0x70d8ff,
+        bellyColor: 0xe8fbff,
+        eyeColor: 0xffffff,
+        hornColor: 0xc2f5ff,
+        scale: 0.78,
+        segmentCount: 16,
+        segSpacing: 0.40,
+      });
       const extraDragons = new THREE.Group();
-      extraDragons.add(vortexDragons[0].root, vortexDragons[1].root);
+      extraDragons.add(risingIceDragon.root, twinIceDragon.root);
       extraDragons.visible = false;
       this.scene.add(extraDragons);
 
@@ -2111,6 +2707,14 @@
           const tgt = targetGetter();
           root.position.set(tgt.x, 0, tgt.z);
 
+          // Vòng Tròn Thái Cực Âm Dương xoay mượt mà trên bầu trời suốt thời gian thi triển!
+          const yyGrow = Math.min(1, t / 0.45);
+          const yyFade = t > totalDur - 0.55 ? Math.max(0, (totalDur - t) / 0.55) : 1;
+          yinYangGroup.scale.setScalar(Math.max(0.01, yyGrow * yyFade));
+          yinYangDisc.rotation.z += dt * 1.45;
+          yinYangOuterRing.rotation.z -= dt * 2.1;
+          yinYangOctRing.rotation.z += dt * 0.95;
+
           if (t < 0.95) {
             // Pha 1 (0 -> 0.95s): 4 đại kiếm đầu rồng trắng phóng từ trên trời cắm xuống chặn 4 hướng!
             const p = Math.min(1, t / 0.8);
@@ -2121,36 +2725,68 @@
             }
             if (p >= 1 && !planted) {
               planted = true;
-              vfx.spawnShockwave(tgt, 0xb8f2ff, 8.2, 0.5);
-              vfx.spawnParticleBurst(tgt, 0xffffff, 36, 10, 0.72, 0.6);
+              vfx.spawnShockwave(tgt, 0xb8f2ff, 8.8, 0.52);
+              vfx.spawnParticleBurst(tgt, 0xffffff, 38, 10.5, 0.75, 0.62);
               if (callbacks && callbacks.onTrapHit) callbacks.onTrapHit();
             }
           } else if (t < 2.85) {
-            // Pha 2 (0.95 -> 2.85s): 4 kiếm xoay cực nhanh tạo Cơn Lốc Bão Tuyết Đầu Rồng cuốn địch bay lên!
+            // Pha 2 (0.95 -> 2.85s): 4 kiếm xoay cực nhanh + dải lốc băng tinh xảo + Băng Long xoáy dần từ mặt đất hướng lên trời!
             const p = (t - 0.95) / 1.9;
-            const spinSpeed = 2.5 + p * 16.5;
+            const spinSpeed = 3.2 + p * 18.0;
             spinAngle += dt * spinSpeed;
             swordOrbitGroup.rotation.y = spinAngle;
 
+            // 4 đại kiếm hơi nghiêng chéo khi xoay để tạo cảm giác khí xoáy mạnh mẽ
+            for (let i = 0; i < 4; i++) {
+              const sw = swords[i];
+              sw.group.position.y = 4.4 + p * 1.8;
+              sw.group.rotation.z = Math.sin(p * Math.PI) * 0.22;
+            }
+
             tornadoGroup.visible = true;
-            tornadoGroup.rotation.y = -spinAngle * 0.85;
-            tornadoMat.opacity = 0.18 + Math.sin(p * Math.PI) * 0.25;
+            tornadoGroup.rotation.y = spinAngle * 0.72;
+            const ribbonOp = 0.25 + Math.sin(p * Math.PI) * 0.45;
+            for (let r = 0; r < ribbonMats.length; r++) ribbonMats[r].opacity = ribbonOp;
+
+            // Cập nhật hạt tuyết bay xoáy từ mặt đất hướng lên trời
+            const sArr = snowGeo.attributes.position.array;
+            for (let i = 0; i < snowCount; i++) {
+              const m = snowMeta[i];
+              m.u += dt * m.speed;
+              if (m.u > 1) m.u -= 1;
+              const ang = m.a + m.u * Math.PI * 5.0;
+              const rad = 1.5 + Math.pow(m.u, 1.1) * 4.8;
+              sArr[i * 3] = Math.cos(ang) * rad;
+              sArr[i * 3 + 1] = 0.2 + m.u * 12.6;
+              sArr[i * 3 + 2] = Math.sin(ang) * rad;
+            }
+            snowGeo.attributes.position.needsUpdate = true;
 
             const liftY = Math.sin(Math.min(1, p * 1.15) * Math.PI * 0.5) * 6.2;
             if (callbacks && callbacks.onTargetLift) callbacks.onTargetLift(liftY);
 
-            // 2 vòng đầu rồng tuyết trắng cuộn xoáy trong lốc bão tuyết
+            // Băng Long chủ lực & song long cuộn xoáy mượt mà từ MẶT ĐẤT (y=0.6) hướng thẳng lên BẦU TRỜI (y=12.6)!
             extraDragons.visible = true;
-            for (let k = 0; k < 2; k++) {
-              const a = spinAngle * 0.6 + k * Math.PI;
-              const r = 3.2 + k * 1.1;
-              const y = 2.0 + liftY * 0.65 + k * 2.2;
-              headPos.set(tgt.x + Math.cos(a) * r, y, tgt.z + Math.sin(a) * r);
-              lookPos.set(tgt.x + Math.cos(a + 0.45) * r, y + 0.5, tgt.z + Math.sin(a + 0.45) * r);
-              vortexDragons[k].updatePose(headPos, lookPos, 1.0, t, 0.44);
-            }
+            const helixTurns = p * Math.PI * 4.6;
+            const dR = 2.4 + p * 2.9;
+            const dY = 0.65 + p * 11.8;
+            const nextA = helixTurns + 0.36;
+            const nextR = 2.4 + Math.min(1, p + 0.05) * 2.9;
+            const nextY = dY + 0.78;
+            headPos.set(tgt.x + Math.cos(helixTurns) * dR, dY, tgt.z + Math.sin(helixTurns) * dR);
+            lookPos.set(tgt.x + Math.cos(nextA) * nextR, nextY, tgt.z + Math.sin(nextA) * nextR);
+            risingIceDragon.updatePose(headPos, lookPos, 1.0, t, 0.38);
+
+            // Rồng băng phụ đuổi xoáy lệch pha 180 độ từ mặt đất lên
+            const p2 = Math.max(0, p - 0.14);
+            const h2 = p2 * Math.PI * 4.6 + Math.PI;
+            const r2 = 2.1 + p2 * 2.6;
+            const y2 = 0.5 + p2 * 10.8;
+            headPos.set(tgt.x + Math.cos(h2) * r2, y2, tgt.z + Math.sin(h2) * r2);
+            lookPos.set(tgt.x + Math.cos(h2 + 0.36) * (r2 + 0.15), y2 + 0.72, tgt.z + Math.sin(h2 + 0.36) * (r2 + 0.15));
+            twinIceDragon.updatePose(headPos, lookPos, 1.0, t, 0.40);
           } else if (t < 3.95) {
-            // Pha 3 (2.85 -> 3.95s): Lốc tan, 4 đại kiếm trở về dạng kiếm thường + 10 cây kiếm nhỏ đồng loạt đâm xuyên kẻ địch trên không!
+            // Pha 3 (2.85 -> 3.95s): 4 đại kiếm + 10 băng kiếm nhỏ định vị theo MẶT CẦU 3D Oxyz đồng loạt đâm xuyên từ mọi phía!
             tornadoGroup.visible = false;
             extraDragons.visible = false;
             swordOrbitGroup.rotation.y = 0;
@@ -2160,34 +2796,39 @@
             const aimY = 6.2;
             if (callbacks && callbacks.onTargetLift) callbacks.onTargetLift(aimY);
 
+            // 4 đại kiếm định vị ở 4 góc cầu 3D Oxyz (có cả góc cao lẫn góc thấp) rồi phóng đâm xuyên
             for (let i = 0; i < 4; i++) {
               const sw = swords[i];
               sw.dragonHead.visible = false;
-              const a = sw.angle;
+              const cosE = Math.cos(sw.elev3D);
+              const sinE = Math.sin(sw.elev3D);
+              const dirX = cosE * Math.cos(sw.angle);
+              const dirY = sinE;
+              const dirZ = cosE * Math.sin(sw.angle);
               if (p < 0.42) {
                 const q = p / 0.42;
-                const rad = 4.4 + q * 3.8;
-                sw.group.position.set(Math.cos(a) * rad, 4.4 + q * (aimY - 4.4), Math.sin(a) * rad);
+                const rad = 4.6 + q * 4.4;
+                sw.group.position.set(dirX * rad, aimY + dirY * rad, dirZ * rad);
                 sw.group.lookAt(tgt.x, aimY, tgt.z);
                 sw.group.rotateX(-Math.PI / 2);
               } else {
                 const q = Math.min(1, (p - 0.42) / 0.42);
                 const ease = q * q;
-                const rad = 8.2 * (1 - ease);
-                sw.group.position.set(Math.cos(a) * rad, aimY, Math.sin(a) * rad);
+                const rad = 9.0 * (1 - ease);
+                sw.group.position.set(dirX * rad, aimY + dirY * rad, dirZ * rad);
                 sw.group.lookAt(tgt.x, aimY, tgt.z);
                 sw.group.rotateX(-Math.PI / 2);
               }
             }
 
-            // 10 cây kiếm nhỏ hiện thành vòng tròn trên không rồi phóng đâm xuyên liên hoàn vào kẻ địch!
+            // 10 cây kiếm nhỏ bố trí trên mặt cầu 3D Oxyz phóng đâm xuyên liên hoàn từ mọi phía (trên cao, chéo, ngang, dưới lên)!
             for (let j = 0; j < 10; j++) {
               const sm = smallSwords[j];
-              const a = sm.angle;
+              const d3 = sm.dir3D;
               if (p < 0.35) {
                 const q = p / 0.35;
-                const rad = 9.2;
-                sm.group.position.set(Math.cos(a) * rad, aimY + sm.elev, Math.sin(a) * rad);
+                const rad = 10.2;
+                sm.group.position.set(d3.x * rad, Math.max(0.8, aimY + d3.y * rad), d3.z * rad);
                 sm.group.scale.setScalar(q);
                 sm.group.lookAt(tgt.x, aimY, tgt.z);
                 sm.group.rotateX(-Math.PI / 2);
@@ -2195,15 +2836,15 @@
                 const localT = Math.max(0, p - 0.35 - sm.launchDelay);
                 const q = Math.min(1, localT / 0.34);
                 const ease = q * q;
-                const rad = 9.2 * (1 - ease);
+                const rad = 10.2 * (1 - ease);
                 sm.group.scale.setScalar(1);
-                sm.group.position.set(Math.cos(a) * rad, aimY + sm.elev * (1 - ease), Math.sin(a) * rad);
+                sm.group.position.set(d3.x * rad, Math.max(0.6, aimY + d3.y * rad), d3.z * rad);
                 sm.group.lookAt(tgt.x, aimY, tgt.z);
                 sm.group.rotateX(-Math.PI / 2);
                 if (q >= 1 && !sm.hit) {
                   sm.hit = true;
                   sm.group.visible = false;
-                  vfx.spawnParticleBurst(new THREE.Vector3(tgt.x, aimY, tgt.z), 0xa8ecff, 8, 8, 0.5, 0.35);
+                  vfx.spawnParticleBurst(new THREE.Vector3(tgt.x, aimY, tgt.z), 0xa8ecff, 10, 8.5, 0.55, 0.38);
                   if (callbacks && callbacks.onSmallSwordHit) callbacks.onSmallSwordHit(j);
                 }
               }
@@ -2212,9 +2853,9 @@
             if (p >= 0.84 && !pierced) {
               pierced = true;
               const hitAir = new THREE.Vector3(tgt.x, aimY, tgt.z);
-              vfx.spawnShockwave(tgt, 0xb8f2ff, 13.5, 0.65);
-              vfx.spawnParticleBurst(hitAir, 0xffffff, 58, 15, 0.85, 0.8);
-              vfx.spawnParticleBurst(hitAir, 0x62d9ff, 38, 12, 0.72, 0.7);
+              vfx.spawnShockwave(tgt, 0xb8f2ff, 14.5, 0.68);
+              vfx.spawnParticleBurst(hitAir, 0xffffff, 62, 16, 0.88, 0.82);
+              vfx.spawnParticleBurst(hitAir, 0x62d9ff, 42, 13, 0.75, 0.72);
               if (callbacks && callbacks.onImpact) callbacks.onImpact();
             }
           } else {

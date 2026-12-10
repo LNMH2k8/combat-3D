@@ -888,7 +888,7 @@
           attacker.buffs.domainCastLockTimer = Math.max(attacker.buffs.domainCastLockTimer, dur);
           defender.debuffs.domainLockTimer = Math.max(defender.debuffs.domainLockTimer, dur);
           if (this.ctx.onDomainMode) this.ctx.onDomainMode('dark_thunder', dur);
-          if (vfx) vfx.spawnFloatingText(defender.pos, 'THẬP THỦ THẦN LÔI!', 'status', '#b494ff');
+          if (vfx) vfx.spawnFloatingText(defender.pos, 'TỨ THIẾT LÔI CHƯỞNG!', 'status', '#b494ff');
 
           // 10 bàn tay khổng lồ — tổng sát thương giữ nguyên 7.8 * effectiveAtk
           const perHandDmg = effectiveAtk * 0.78;
@@ -968,7 +968,7 @@
           attacker.buffs.domainCastLockTimer = Math.max(attacker.buffs.domainCastLockTimer, dur);
           defender.debuffs.domainLockTimer = Math.max(defender.debuffs.domainLockTimer, dur);
           attacker.buffs.whiteIceAuraTimer = dur;
-          if (vfx) vfx.spawnFloatingText(defender.pos, 'TỨ LONG THẬP TỨ KIẾM!', 'status', '#d6f7ff');
+          if (vfx) vfx.spawnFloatingText(defender.pos, 'THÁI CỰC BĂNG LONG KIẾM!', 'status', '#d6f7ff');
 
           // Tổng sát thương giữ nguyên 1.4 + 10*0.20 + 3.4 = 6.8 * effectiveAtk
           const trapDmg = effectiveAtk * 1.4;
